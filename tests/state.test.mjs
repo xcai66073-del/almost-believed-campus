@@ -1,0 +1,4 @@
+import{test}from'node:test';import assert from'node:assert/strict';import{fresh,choose,finish,ready,feedback}from'../src/state.js';
+for(const i of[false,true])for(const t of[false,true])test(`结局 实习风险=${i} 票务风险=${t}`,()=>{const s=fresh();choose(s,'intern',i?'current':'official');choose(s,'ticket',t?'third':'official');finish(s,'intern',i);assert.equal(ready(s),false);finish(s,'ticket',t);assert.equal(ready(s),true);assert.ok(feedback(s).length>10);assert.equal(s.intern.risk,i);assert.equal(s.ticket.risk,t)});
+test('首次选择锁定、最终决定幂等、刷新恢复',()=>{const s=fresh();choose(s,'intern','current');choose(s,'intern','official');assert.equal(s.intern.first,'current');finish(s,'intern',false);finish(s,'intern',true);assert.equal(s.intern.risk,false);assert.deepEqual(JSON.parse(JSON.stringify(s)),s)});
+test('继续查看不是风险决定',()=>{const s=fresh();choose(s,'intern','current');assert.equal(s.intern.risk,null);assert.equal(s.intern.done,false);assert.equal(ready(s),false)});
