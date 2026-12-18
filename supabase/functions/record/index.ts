@@ -1,9 +1,74 @@
-// Deploy with --no-verify-jwt: public collection, per-session secret enforced in SQL.
-import {createClient} from 'https://esm.sh/@supabase/supabase-js@2';
-const origin=Deno.env.get('ALLOWED_ORIGIN')!;
-const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Headers':'content-type','Access-Control-Allow-Methods':'POST, OPTIONS','Content-Type':'application/json','Vary':'Origin'};
-Deno.serve(async req=>{const reply=(code:number,data:unknown)=>new Response(JSON.stringify(data),{status:code,headers});if(req.headers.get('origin')!==origin)return reply(403,{error:'origin'});if(req.method==='OPTIONS')return new Response(null,{status:204,headers});if(req.method!=='POST')return reply(405,{error:'method'});try{const text=await req.text();if(text.length>6000)return reply(413,{error:'size'});const p=JSON.parse(text);if(p.campaign!==Deno.env.get('CAMPAIGN_ID')||p.campaign.startsWith('demo')||!/^\w{8}-\w{4}-4\w{3}-[89ab]\w{3}-\w{12}$/.test(p.id)||!/^[a-f0-9]{64}$/.test(p.token)||!Number.isInteger(p.revision)||p.revision<1||p.revision>100000)return reply(400,{error:'session'});
-for(const [key,allowed]of [['intern',['current','official']],['ticket',['third','official']]] as const){const x=p[key];if(!x||typeof x.entered!=='boolean'||typeof x.done!=='boolean'||!(x.first===null||allowed.includes(x.first))||!(x.risk===null||typeof x.risk==='boolean')||x.done!==(x.risk!==null)||((x.done||x.first!==null)&&!x.entered)||(x.done&&x.first===null)||x.risk===true&&x.first==='official')return reply(400,{error:'story'});}
-if(typeof p.ending!=='boolean'||p.ending&&!(p.intern.done&&p.ticket.done)||![null,'A','B','C'].includes(p.answer)||!(p.rating===null||Number.isInteger(p.rating)&&p.rating>=1&&p.rating<=5)||!p.ending&&(p.answer!==null||p.rating!==null)||!Number.isFinite(Date.parse(p.started)))return reply(400,{error:'values'});
-const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(p.token))),x=>x.toString(16).padStart(2,'0')).join('');
-const db=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);const {error}=await db.rpc('record_session',{p_id:p.id,p_hash:hash,p_campaign:p.campaign,p_data:{started:p.started,revision:p.revision,intern:{entered:p.intern.entered,first:p.intern.first,risk:p.intern.risk,done:p.intern.done},ticket:{entered:p.ticket.entered,first:p.ticket.first,risk:p.ticket.risk,done:p.ticket.done},ending:p.ending,answer:p.answer,rating:p.rating}});if(error)return reply(error.message.includes('rate')?429:409,{error:'record_rejected'});return reply(200,{ok:true});}catch{return reply(400,{error:'invalid_request'})}});
+// Public entry point. Only the server calls the database RPC.
+const site = 'https://xcai66073-del.github.io';
+const campaigns = new Set(['course-test-v1', 'course-live-v1']);
+const cors = {
+  'Access-Control-Allow-Origin': site,
+  'Access-Control-Allow-Headers': 'content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Cache-Control': 'no-store',
+  'Vary': 'Origin'
+};
+const json = (status:number, data:object) => Response.json(data,{status,headers:cors});
+type Story = {entered:boolean,first:string|null,risk:boolean|null,done:boolean};
+function story(value:Story, choices:string[]) {
+  if (!value || typeof value.entered !== 'boolean' || typeof value.done !== 'boolean') return null;
+  const {entered,first,risk,done}=value;
+  if (first!==null && !choices.includes(first)) return null;
+  if (risk!==null && typeof risk!=='boolean') return null;
+  if (done!==(risk!==null) || (first!==null)!==done || (done&&!entered) || (risk&&first==='official')) return null;
+  return {entered,first,risk,done};
+}
+async function readBody(req:Request) {
+  const reader = req.body?.getReader();
+  if (!reader) throw Error('empty');
+  const decoder=new TextDecoder('utf-8',{fatal:true});
+  let size=0, text='';
+  while (true) {
+    const {done,value}=await reader.read();
+    if(done) break;
+    size+=value.byteLength;
+    if(size>4096){await reader.cancel();throw Error('large');}
+    text+=decoder.decode(value,{stream:true});
+  }
+  return JSON.parse(text+decoder.decode());
+}
+Deno.serve(async req=>{
+  if(req.headers.get('origin')!==site) return json(403,{error:'origin'});
+  if(req.method==='OPTIONS') return new Response(null,{status:204,headers:cors});
+  if(req.method!=='POST') return json(405,{error:'method'});
+  if(req.headers.get('content-type')?.split(';')[0]!=='application/json') return json(415,{error:'type'});
+  let p;
+  try {p=await readBody(req);} catch(e){return json(e instanceof Error && e.message==='large'?413:400,{error:'body'});}
+  if(!p || !campaigns.has(p.campaign) ||
+     !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(p.id) ||
+     typeof p.token!=='string' || !/^[a-f0-9]{64}$/.test(p.token) ||
+     !Number.isSafeInteger(p.revision) || p.revision<1 || p.revision>100000 ||
+     typeof p.started!=='string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(p.started) ||
+     !Number.isFinite(Date.parse(p.started))) return json(400,{error:'session'});
+  const intern=story(p.intern,['official','current']), ticket=story(p.ticket,['official','third']);
+  if(!intern||!ticket||typeof p.ending!=='boolean'||(p.ending&&!(intern.done&&ticket.done)) ||
+     ![null,'A','B','C'].includes(p.answer) || !(p.rating===null||Number.isInteger(p.rating)&&p.rating>=1&&p.rating<=5) ||
+     (!p.ending&&(p.answer!==null||p.rating!==null))) return json(400,{error:'choices'});
+  try {
+    const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(p.token));
+    const hash=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
+    const url=Deno.env.get('SUPABASE_URL');
+    const secret=JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') || '{}').default;
+    const key=secret || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+    if (!url||!key) return json(503,{error:'configuration'});
+    const res=await fetch(url+'/rest/v1/rpc/campus_record_session',{
+      method:'POST', headers:{apikey:key,...(secret ? {} : {Authorization:'Bearer '+key}),'Content-Type':'application/json'},
+      body:JSON.stringify({p_id:p.id,p_hash:hash,p_campaign:p.campaign,p_data:{
+        started:p.started,revision:p.revision,intern,ticket,ending:p.ending,answer:p.answer,rating:p.rating}})
+    });
+    if(!res.ok){
+      const reason=(await res.json()).message;
+      if(reason==='forbidden') return json(403,{error:'session'});
+      if(reason==='rate_session'||reason==='rate_global') return json(429,{error:'rate'});
+      if(['first_locked','entered_locked','final_locked','ending_locked','revision_conflict'].includes(reason))
+        return json(409,{error:'conflict'});
+      return json(503,{error:'storage'});
+    }
+    return json(200,{ok:true,id:p.id,revision:p.revision});
+  } catch {return json(503,{error:'storage'});}
+});
