@@ -1,0 +1,3 @@
+project_id = "almost-believed-campus"
+[functions.record]
+verify_jwt = false
