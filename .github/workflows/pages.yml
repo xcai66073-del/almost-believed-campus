@@ -1,0 +1,59 @@
+name: Publish campus website
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+      - run: npm run build
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - id: publish
+        uses: actions/deploy-pages@v4
+      - name: Verify published homepage and create QR code
+        env:
+          PAGE_URL: ${{ steps.publish.outputs.page_url }}
+        run: |
+          set -euo pipefail
+          [[ "$PAGE_URL" == https://* ]]
+          for attempt in {1..12}; do
+            if curl -fsSL "$PAGE_URL" -o "$RUNNER_TEMP/home.html" && grep -Fq '我差点就信了' "$RUNNER_TEMP/home.html"; then
+              break
+            fi
+            if [[ "$attempt" == 12 ]]; then exit 1; fi
+            sleep 5
+          done
+          sudo apt-get update -qq
+          sudo apt-get install -y qrencode
+          qrencode -s 12 -m 4 -o github-pages-qr.png "$PAGE_URL"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: github-pages-qr
+          path: github-pages-qr.png
