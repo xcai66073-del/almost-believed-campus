@@ -1,15 +1,16 @@
--- Run only in owner SQL Editor. Replace course-live-v1 with the formal campaign.
-with x as(select data from sessions where campaign='course-live-v1')
+-- 管理员在 SQL Editor 执行。联调时把两个查询中的 course-live-v1 改为 course-test-v1。
 select count(*) as started_sessions,
- count(*) filter(where (data->>'ending')::boolean) as ending_sessions,
- round(100.0*count(*) filter(where (data->>'ending')::boolean)/nullif(count(*),0),2) as completion_percent,
- count(*) filter(where (data->'intern'->>'done')::boolean) as intern_completed_denominator,
- round(100.0*count(*) filter(where (data->'intern'->>'risk')::boolean)/nullif(count(*) filter(where (data->'intern'->>'done')::boolean),0),2) as intern_risk_percent,
- count(*) filter(where (data->'ticket'->>'done')::boolean) as ticket_completed_denominator,
- round(100.0*count(*) filter(where (data->'ticket'->>'risk')::boolean)/nullif(count(*) filter(where (data->'ticket'->>'done')::boolean),0),2) as ticket_risk_percent,
- count(*) filter(where data->>'answer' is not null) as answer_denominator,
- round(100.0*count(*) filter(where data->>'answer'='B')/nullif(count(*) filter(where data->>'answer' is not null),0),2) as comprehension_percent,
- count(*) filter(where data->>'rating' is not null) as rating_denominator,
- round(avg((data->>'rating')::numeric),2) as average_rating from x;
--- Safe CSV: run this query in SQL Editor and export results. Do not export token_hash.
-select id,campaign,received_at,updated_at,data from sessions where campaign='course-live-v1';
+ count(*) filter (where reached_ending) as ending_sessions,
+ count(*) filter (where gave_feedback) as feedback_sessions,
+ round(100.0*avg(reached_ending::int),2) as completion_pct,
+ count(intern_risk) as intern_decisions,
+ round(100.0*avg(intern_risk::int),2) as intern_risk_pct,
+ count(ticket_risk) as ticket_decisions,
+ round(100.0*avg(ticket_risk::int),2) as ticket_risk_pct,
+ count(answer) as answered,
+ round(100.0*avg((answer='B')::int),2) as correct_pct,
+ count(rating) as rated, round(avg(rating),2) as mean_rating
+from campus_ad.results where campaign='course-live-v1';
+
+-- 单独选中这条执行，下载查询结果 CSV。
+select * from campus_ad.results where campaign='course-live-v1' order by received_at,session_id;
