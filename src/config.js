@@ -1,2 +1,7 @@
-// 正式活动配置服务端接口后更换 campaign；演示记录与正式记录严格分开。
-export const config = { endpoint: '', campaign: 'demo-v1' };
+// The public project address and campaign identifiers are safe to ship.
+const hosted = globalThis.location?.origin === 'https://xcai66073-del.github.io';
+const testing = new URLSearchParams(globalThis.location?.search ?? '').get('mode') === 'test';
+export const config = {
+  endpoint: hosted ? 'https://yvzfylomqofdwktqdpcl.supabase.co/functions/v1/record' : '',
+  campaign: hosted ? (testing ? 'course-test-v1' : 'course-live-v1') : 'demo-v1'
+};
