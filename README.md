@@ -34,21 +34,9 @@ supabase/functions/record/index.ts  服务端验证与写入
 .openai/hosting.json       Sites 站点与静态目录
 ```
 
-## 当前数据状态与正式活动配置
+## 匿名统计
 
-**当前为演示模式，只保存在当前浏览器，不会上传。没有连接任何 Supabase 项目。** 页面底部持续显示记录状态，点击可重试；联网恢复会重试。关键动作立即保存并尝试上传，上传串行执行且合并待传快照，revision 防止旧写入覆盖新记录。匿名题答与评分自愿填写。
-
-正式上线最少步骤：
-
-1. 创建 Supabase 项目，在 SQL Editor 执行 `supabase/schema.sql`。保留 RLS，不创建 anon/authenticated 读写策略。
-2. 安装并登录官方 Supabase CLI，关联项目。部署 `supabase functions deploy record --no-verify-jwt`。本接口有意允许匿名访问，但所有数据只能由函数使用服务端 service_role 写入；客户端不能读表、调用写入 RPC 或覆盖其他会话。
-3. 函数 Secrets 设置 `ALLOWED_ORIGIN` 为正式站点 origin（无末尾斜杠），`CAMPAIGN_ID=course-live-v1`；Supabase 默认注入 SUPABASE_URL、SUPABASE_SERVICE_ROLE_KEY。任何管理员密钥都只能存在于服务端 Secrets。
-4. 修改 `src/config.js`：endpoint 为 `https://<项目引用>.supabase.co/functions/v1/record`，campaign 为 `course-live-v1`。重新构建部署。不要将 demo-v1 改名后迁移旧记录；新编号会创建空白本地状态。
-5. 在独立测试 campaign 完成下列验收后，再启用正式活动 campaign。
-
-服务端仅白名单写入匿名字段，哈希保存随机会话令牌；数据库锁保证首次路径和最终决定不可更改。单会话每分钟最多100次写入，数据库全站每分钟600次（课程小规模活动），函数拒绝超大消息、非法枚举和矛盾状态。此限制不替代托管平台的入口防滥用；大规模公开活动应在网关再配置请求大小与速率限制。不要将 CORS 当作身份认证。定期清理 collection_limits 旧聚合行；按课程约定删除过期匿名记录。
-
-没有真实用户身份认证，因此无法证明真人唯一性或防止主动伪造新的匿名会话；指标只能解释为有效会话数。会话令牌具有该会话更新能力，勿分享浏览器本地存储。平台可能自行保留访问日志，请按课程隐私约定设置留存；应用本身不记录 IP、精确位置或设备指纹。
+云端配置、参与者与管理员权限、两设备验收和 CSV 导出请见 [Supabase 接入说明](SUPABASE.md)。GitHub Pages 按活动编号保存进度和待上传记录。其他网站来源继续使用本地演示模式。Node.js 测试使用 22.18 或更高版本。
 
 ## 公开部署
 
@@ -66,9 +54,7 @@ python3 -c 'import qrcode; qrcode.make("这里替换为已验证的真实公开�
 
 ## 统计与 CSV
 
-小组管理员在 Supabase SQL Editor 执行 `statistics.sql`，按实际 campaign 筛选。结果面板可导出 CSV，不需要给参与者暴露管理后台。导出字段排除了 token_hash。分享前检查 campaign 与日期范围。
-
-指标：开始会话数、结尾会话数、完成率；实习/票务风险选择率（各自完成剧情者为分母）；理解正确率（作答者为分母）；平均满意度（评分者为分母），同时报告每个分母。未作答不算错误，未完成不算安全。游戏内风险选择率不能等同真实诈骗受害率，会话数不能称作独立参与人数。
+在 SQL Editor 中按活动运行 `supabase/statistics.sql`，从第二个查询导出会话明细。字段定义和分母见 SUPABASE.md。
 
 ## 手机端与数据验收清单
 
